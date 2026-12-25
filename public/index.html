@@ -8,15 +8,33 @@
 </head>
 <body>
   <h1>Sketch Party</h1>
-  <p id="status">Connecting...</p>
 
-  <div class="toolbar">
-    <label>Color <input type="color" id="color" value="#000000"></label>
-    <label>Size <input type="range" id="size" min="1" max="30" value="4"></label>
-    <button id="clear">Clear</button>
-  </div>
+  <!-- Lobby: shown first -->
+  <section id="lobby">
+    <label>Your name <input id="name" maxlength="16" placeholder="e.g. Aggie"></label>
+    <div class="row">
+      <button id="create">Create room</button>
+    </div>
+    <div class="row">
+      <input id="code" maxlength="4" placeholder="CODE" autocapitalize="characters">
+      <button id="join">Join room</button>
+    </div>
+    <p id="error" class="error"></p>
+  </section>
 
-  <canvas id="board" width="800" height="500"></canvas>
+  <!-- Game: shown after joining -->
+  <section id="game" class="hidden">
+    <p>Room code: <strong id="roomCode"></strong> (share it with friends)</p>
+    <ul id="players"></ul>
+
+    <div class="toolbar">
+      <label>Color <input type="color" id="color" value="#000000"></label>
+      <label>Size <input type="range" id="size" min="1" max="30" value="4"></label>
+      <button id="clear">Clear</button>
+    </div>
+
+    <canvas id="board" width="800" height="500"></canvas>
+  </section>
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="client.js"></script>

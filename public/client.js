@@ -1,14 +1,63 @@
 const socket = io();
-const statusEl = document.getElementById("status");
+
+const lobby = document.getElementById("lobby");
+const game = document.getElementById("game");
+const nameInput = document.getElementById("name");
+const codeInput = document.getElementById("code");
+const errorEl = document.getElementById("error");
+const roomCodeEl = document.getElementById("roomCode");
+const playersEl = document.getElementById("players");
+
 const canvas = document.getElementById("board");
 const ctx = canvas.getContext("2d");
 const colorInput = document.getElementById("color");
 const sizeInput = document.getElementById("size");
 
-socket.on("connect", () => {
-  statusEl.textContent = "Connected as " + socket.id;
+let inRoom = false;
+
+// ----- Lobby -----
+function enterRoom(code) {
+  inRoom = true;
+  roomCodeEl.textContent = code;
+  lobby.classList.add("hidden");
+  game.classList.remove("hidden");
+}
+
+function request(event, payload) {
+  socket.emit(event, payload, (res) => {
+    if (!res.ok) {
+      errorEl.textContent = res.error;
+      return;
+    }
+    errorEl.textContent = "";
+    enterRoom(res.code);
+  });
+}
+
+document.getElementById("create").addEventListener("click", () => {
+  request("create_room", { name: nameInput.value });
 });
 
+document.getElementById("join").addEventListener("click", () => {
+  request("join_room", { name: nameInput.value, code: codeInput.value });
+});
+
+// If the connection drops and comes back, the server has forgotten us.
+// Reloading sends the player back to the lobby cleanly.
+socket.on("connect", () => {
+  if (inRoom) location.reload();
+});
+
+socket.on("players", (list) => {
+  playersEl.innerHTML = "";
+  list.forEach((p) => {
+    const li = document.createElement("li");
+    li.textContent = p.name + (p.id === socket.id ? " (you)" : "");
+    playersEl.appendChild(li);
+  });
+});
+
+// ----- Drawing -----
 let drawing = false;
 let last = null;
 
