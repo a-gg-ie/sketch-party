@@ -7,6 +7,10 @@ const codeInput = document.getElementById("code");
 const errorEl = document.getElementById("error");
 const roomCodeEl = document.getElementById("roomCode");
 const playersEl = document.getElementById("players");
+const infoEl = document.getElementById("info");
+const timerEl = document.getElementById("timer");
+const startBtn = document.getElementById("start");
+const toolbar = document.getElementById("toolbar");
 
 const canvas = document.getElementById("board");
 const ctx = canvas.getContext("2d");
@@ -14,6 +18,9 @@ const colorInput = document.getElementById("color");
 const sizeInput = document.getElementById("size");
 
 let inRoom = false;
+let state = null;     // latest public state from the server
+let myWord = null;    // only set if I am the drawer
+let lastWord = null;  // revealed at the end of a turn
 
 // ----- Lobby -----
 function enterRoom(code) {
@@ -42,19 +49,81 @@ document.getElementById("join").addEventListener("click", () => {
   request("join_room", { name: nameInput.value, code: codeInput.value });
 });
 
+startBtn.addEventListener("click", () => socket.emit("start_game"));
+
 // If the connection drops and comes back, the server has forgotten us.
-// Reloading sends the player back to the lobby cleanly.
 socket.on("connect", () => {
   if (inRoom) location.reload();
 });
 
-socket.on("players", (list) => {
+// ----- Rendering the game state -----
+function canDraw() {
+  return !!state && state.phase === "drawing" && state.drawerId === socket.id;
+}
+
+function render() {
+  if (!state) return;
+
+  // Players and scores
   playersEl.innerHTML = "";
-  list.forEach((p) => {
+  state.players.forEach((p) => {
     const li = document.createElement("li");
-    li.textContent = p.name + (p.id === socket.id ? " (you)" : "");
+    const isDrawer = p.id === state.drawerId && state.phase === "drawing";
+    li.textContent =
+      (isDrawer ? "✏️ " : "") + p.name + (p.id === socket.id ? " (you)" : "") + ": " + p.score;
+    if (isDrawer) li.classList.add("drawer");
     playersEl.appendChild(li);
   });
+
+  // Banner text
+  const me = state.hostId === socket.id;
+  const drawer = state.players.find((p) => p.id === state.drawerId);
+  let text = "";
+  if (state.phase === "lobby") {
+    text = me
+      ? state.players.length < 2 ? "Waiting for at least 2 players..." : "Ready? Press Start."
+      : "Waiting for the host to start...";
+  } else if (state.phase === "drawing") {
+    text = canDraw()
+      ? "Draw: " + (myWord || "...")
+      : (drawer ? drawer.name : "Someone") + " is drawing: " + state.hint;
+  } else if (state.phase === "turnEnd") {
+    text = "The word was: " + lastWord;
+  } else if (state.phase === "gameOver") {
+    const top = [...state.players].sort((a, b) => b.score - a.score)[0];
+    text = "Game over! Winner: " + (top ? top.name : "nobody");
+  }
+  infoEl.textContent = text;
+  if (state.phase !== "drawing") timerEl.textContent = "";
+
+  // Start / play again button (host only)
+  const showStart = me && (state.phase === "lobby" || state.phase === "gameOver");
+  startBtn.classList.toggle("hidden", !showStart);
+  startBtn.textContent = state.phase === "gameOver" ? "Play again" : "Start game";
+  startBtn.disabled = state.players.length < 2;
+
+  // Drawing tools only for the drawer
+  toolbar.classList.toggle("hidden", !canDraw());
+  canvas.style.cursor = canDraw() ? "crosshair" : "default";
+}
+
+socket.on("state", (s) => {
+  state = s;
+  if (s.phase !== "drawing") myWord = null;
+  render();
+});
+
+socket.on("word", (w) => {
+  myWord = w;
+  render();
+});
+
+socket.on("turn_end", ({ word }) => {
+  lastWord = word;
+});
+
+socket.on("tick", (seconds) => {
+  timerEl.textContent = "⏱ " + seconds;
 });
 
 // ----- Drawing -----
@@ -98,6 +167,7 @@ function drawSegment(from, to) {
 }
 
 canvas.addEventListener("pointerdown", (e) => {
+  if (!canDraw()) return;
   drawing = true;
   canvas.setPointerCapture(e.pointerId);
   last = getPos(e);
@@ -106,6 +176,7 @@ canvas.addEventListener("pointerdown", (e) => {
 
 canvas.addEventListener("pointermove", (e) => {
   if (!drawing) return;
+  if (!canDraw()) { drawing = false; last = null; return; } // turn ended mid-stroke
   const pos = getPos(e);
   drawSegment(last, pos);
   last = pos;
@@ -119,6 +190,7 @@ canvas.addEventListener("pointerup", stopDrawing);
 canvas.addEventListener("pointercancel", stopDrawing);
 
 document.getElementById("clear").addEventListener("click", () => {
+  if (!canDraw()) return;
   clearBoard();
   socket.emit("clear");
 });

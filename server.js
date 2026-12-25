@@ -1,6 +1,10 @@
 const express = require("express");
 const http = require("http");
 const { Server } = require("socket.io");
+const {
+  createGame, addPlayer, removePlayer, startGame, startTurn,
+  isTurnOver, endTurn, timeLeft, maskWord,
+} = require("./game");
 
 const app = express();
 const server = http.createServer(app);
@@ -8,10 +12,13 @@ const io = new Server(server);
 
 app.use(express.static("public"));
 
-// code -> { code, players: Map(socketId -> {id, name}), strokes: [] }
+const ROUNDS = 3;
+const TURN_SECONDS = 60;   // lower to 20 while testing
+const BREAK_MS = 4000;     // pause between turns
+
+// code -> { code, game, strokes, timer, breakTimer }
 const rooms = new Map();
 
-// No 0/O or 1/I, so codes are easy to read aloud
 const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 
 function makeCode() {
@@ -29,15 +36,79 @@ function cleanName(raw) {
   return name || "Player";
 }
 
-function playerList(room) {
-  return [...room.players.values()];
+// ----- What clients are allowed to see (never includes the word) -----
+function publicState(room) {
+  const g = room.game;
+  return {
+    phase: g.phase,
+    hostId: g.players[0] ? g.players[0].id : null, // first player is the host
+    drawerId: g.drawerId,
+    hint: g.phase === "drawing" ? maskWord(g.word) : null,
+    players: g.players.map((p) => ({ id: p.id, name: p.name, score: p.score })),
+  };
 }
 
+function broadcastState(room) {
+  io.to(room.code).emit("state", publicState(room));
+}
+
+// ----- Timers -----
+function stopTimers(room) {
+  clearInterval(room.timer);
+  clearTimeout(room.breakTimer);
+  room.timer = null;
+  room.breakTimer = null;
+}
+
+function beginTurn(room) {
+  const g = room.game;
+  room.strokes.length = 0;
+  io.to(room.code).emit("clear");
+  broadcastState(room);
+  if (g.phase !== "drawing") return; // game over
+
+  io.to(g.drawerId).emit("word", g.word); // only the drawer gets the word
+  io.to(room.code).emit("tick", g.turnSeconds);
+  room.timer = setInterval(() => tick(room), 1000);
+}
+
+function tick(room) {
+  const g = room.game;
+  const now = Date.now();
+  if (g.phase !== "drawing") return stopTimers(room);
+  if (isTurnOver(g, now)) return finishTurn(room);
+  io.to(room.code).emit("tick", Math.ceil(timeLeft(g, now)));
+}
+
+function finishTurn(room) {
+  stopTimers(room);
+  const { word } = endTurn(room.game);
+  io.to(room.code).emit("turn_end", { word });
+  broadcastState(room);
+  room.breakTimer = setTimeout(() => {
+    room.breakTimer = null;
+    startTurn(room.game, Date.now());
+    beginTurn(room);
+  }, BREAK_MS);
+}
+
+function resetToLobby(room) {
+  const g = room.game;
+  stopTimers(room);
+  g.phase = "lobby";
+  g.drawerId = null;
+  g.word = null;
+  g.queue = [];
+  room.strokes.length = 0;
+  io.to(room.code).emit("clear");
+}
+
+// ----- Joining and leaving -----
 function joinRoom(socket, room, name) {
-  room.players.set(socket.id, { id: socket.id, name });
+  addPlayer(room.game, socket.id, name);
   socket.data.code = room.code;
   socket.join(room.code);
-  io.to(room.code).emit("players", playerList(room));
+  broadcastState(room);
   socket.emit("history", room.strokes);
 }
 
@@ -45,14 +116,23 @@ function leaveRoom(socket) {
   const code = socket.data.code;
   const room = rooms.get(code);
   if (!room) return;
-  room.players.delete(socket.id);
+  removePlayer(room.game, socket.id);
   socket.leave(code);
   socket.data.code = null;
-  if (room.players.size === 0) {
+
+  if (room.game.players.length === 0) {
+    stopTimers(room);
     rooms.delete(code); // empty rooms are removed so memory doesn't grow
-  } else {
-    io.to(code).emit("players", playerList(room));
+    return;
   }
+  if (room.game.players.length < 2 && room.game.phase !== "lobby") {
+    resetToLobby(room); // not enough players to continue
+  }
+  broadcastState(room);
+}
+
+function canDraw(socket, room) {
+  return room.game.phase === "drawing" && room.game.drawerId === socket.id;
 }
 
 io.on("connection", (socket) => {
@@ -61,7 +141,13 @@ io.on("connection", (socket) => {
   socket.on("create_room", ({ name } = {}, ack) => {
     if (typeof ack !== "function") return;
     if (socket.data.code) return ack({ ok: false, error: "Already in a room" });
-    const room = { code: makeCode(), players: new Map(), strokes: [] };
+    const room = {
+      code: makeCode(),
+      game: createGame({ rounds: ROUNDS, turnSeconds: TURN_SECONDS }),
+      strokes: [],
+      timer: null,
+      breakTimer: null,
+    };
     rooms.set(room.code, room);
     joinRoom(socket, room, cleanName(name));
     ack({ ok: true, code: room.code });
@@ -76,16 +162,25 @@ io.on("connection", (socket) => {
     ack({ ok: true, code: room.code });
   });
 
-  socket.on("stroke", (segment) => {
+  socket.on("start_game", () => {
     const room = rooms.get(socket.data.code);
     if (!room) return;
+    const g = room.game;
+    if (!g.players[0] || g.players[0].id !== socket.id) return; // host only
+    if (!startGame(g, Date.now())) return; // needs 2+ players
+    beginTurn(room);
+  });
+
+  socket.on("stroke", (segment) => {
+    const room = rooms.get(socket.data.code);
+    if (!room || !canDraw(socket, room)) return; // only the drawer
     room.strokes.push(segment);
-    socket.to(room.code).emit("stroke", segment); // everyone in the room except sender
+    socket.to(room.code).emit("stroke", segment);
   });
 
   socket.on("clear", () => {
     const room = rooms.get(socket.data.code);
-    if (!room) return;
+    if (!room || !canDraw(socket, room)) return;
     room.strokes.length = 0;
     socket.to(room.code).emit("clear");
   });
