@@ -32,18 +32,33 @@ function drawLine(from, to, color, size) {
   ctx.stroke();
 }
 
+function clearBoard() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+}
+
+// Draw locally AND tell the server
+function drawSegment(from, to) {
+  const segment = {
+    from,
+    to,
+    color: colorInput.value,
+    size: Number(sizeInput.value),
+  };
+  drawLine(segment.from, segment.to, segment.color, segment.size);
+  socket.emit("stroke", segment);
+}
+
 canvas.addEventListener("pointerdown", (e) => {
   drawing = true;
   canvas.setPointerCapture(e.pointerId);
   last = getPos(e);
-  // A click without moving draws a dot
-  drawLine(last, last, colorInput.value, Number(sizeInput.value));
+  drawSegment(last, last); // a click without moving draws a dot
 });
 
 canvas.addEventListener("pointermove", (e) => {
   if (!drawing) return;
   const pos = getPos(e);
-  drawLine(last, pos, colorInput.value, Number(sizeInput.value));
+  drawSegment(last, pos);
   last = pos;
 });
 
@@ -55,5 +70,14 @@ canvas.addEventListener("pointerup", stopDrawing);
 canvas.addEventListener("pointercancel", stopDrawing);
 
 document.getElementById("clear").addEventListener("click", () => {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  clearBoard();
+  socket.emit("clear");
+});
+
+// ----- Messages from the server -----
+socket.on("stroke", (s) => drawLine(s.from, s.to, s.color, s.size));
+socket.on("clear", clearBoard);
+socket.on("history", (list) => {
+  clearBoard();
+  list.forEach((s) => drawLine(s.from, s.to, s.color, s.size));
 });
