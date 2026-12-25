@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Sketch Party</title>
+</head>
+<body>
+  <h1>Sketch Party</h1>
+  <p id="status">Connecting...</p>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    socket.on("connect", () => {
+      document.getElementById("status").textContent = "Connected as " + socket.id;
+    });
+  </script>
+</body>
+</html>
