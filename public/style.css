@@ -1,11 +1,29 @@
-#banner {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 20px;
-  margin: 8px 0;
-  min-height: 1.5em;
+#board {
+  width: 100%;
+  background: #fff;
+  border: 2px solid #333;
+  border-radius: 8px;
+  touch-action: none; /* stops the page scrolling while drawing */
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 #timer { font-weight: bold; }
 #start { padding: 8px 14px; font-size: 16px; cursor: pointer; margin-bottom: 8px; }
 #players li.drawer { background: #ffe9a8; }
+#chat { margin-top: 12px; }
+#messages {
+  height: 160px;
+  overflow-y: auto;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+  padding: 8px;
+  background: #fafafa;
+}
+#messages div { padding: 2px 0; }
+#messages .system { color: #1e8449; font-weight: bold; }
+#messages .private { color: #888; font-style: italic; }
+#chatForm { display: flex; gap: 8px; margin-top: 8px; }
+#chatForm input { flex: 1; padding: 8px; font-size: 16px; }
+#chatForm button { padding: 8px 14px; font-size: 16px; cursor: pointer; }

@@ -42,6 +42,13 @@
         </div>
 
         <canvas id="board" width="800" height="500"></canvas>
+        <div id="chat">
+            <div id="messages"></div>
+            <form id="chatForm">
+                <input id="guess" maxlength="60" autocomplete="off" placeholder="Type your guess...">
+                <button>Send</button>
+            </form>
+        </div>
     </section>
 
     <script src="/socket.io/socket.io.js"></script>
