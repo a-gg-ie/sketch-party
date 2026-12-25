@@ -2,18 +2,23 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sketch Party</title>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <h1>Sketch Party</h1>
   <p id="status">Connecting...</p>
 
+  <div class="toolbar">
+    <label>Color <input type="color" id="color" value="#000000"></label>
+    <label>Size <input type="range" id="size" min="1" max="30" value="4"></label>
+    <button id="clear">Clear</button>
+  </div>
+
+  <canvas id="board" width="800" height="500"></canvas>
+
   <script src="/socket.io/socket.io.js"></script>
-  <script>
-    const socket = io();
-    socket.on("connect", () => {
-      document.getElementById("status").textContent = "Connected as " + socket.id;
-    });
-  </script>
+  <script src="client.js"></script>
 </body>
 </html>

@@ -1,0 +1,22 @@
+body {
+  font-family: system-ui, sans-serif;
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+.toolbar {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+#board {
+  width: 100%;
+  background: #fff;
+  border: 2px solid #333;
+  border-radius: 8px;
+  touch-action: none; /* stops the page scrolling while drawing on a phone */
+  cursor: crosshair;
+}
