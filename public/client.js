@@ -132,7 +132,6 @@ socket.on("turn_end", ({ word }) => {
 socket.on("tick", (seconds) => {
     timerEl.textContent = "⏱ " + seconds;
 });
-
 // ----- Drawing -----
 let drawing = false;
 let last = null;
@@ -160,22 +159,24 @@ function drawLine(from, to, color, size) {
 function clearBoard() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 }
-
+let strokeId = 0; // increases on every pointerdown, so undo removes one whole stroke
 // Draw locally AND tell the server
 function drawSegment(from, to) {
-    const segment = {
-        from,
-        to,
-        color: colorInput.value,
-        size: Number(sizeInput.value),
-    };
-    drawLine(segment.from, segment.to, segment.color, segment.size);
-    socket.emit("stroke", segment);
+  const segment = {
+    from,
+    to,
+    color: colorInput.value,
+    size: Number(sizeInput.value),
+    sid: strokeId,
+  };
+  drawLine(segment.from, segment.to, segment.color, segment.size);
+  socket.emit("stroke", segment);
 }
-
 canvas.addEventListener("pointerdown", (e) => {
     if (!canDraw()) return;
     drawing = true;
+    strokeId++;
+
     canvas.setPointerCapture(e.pointerId);
     last = getPos(e);
     drawSegment(last, last); // a click without moving draws a dot
@@ -231,4 +232,7 @@ chatForm.addEventListener("submit", (e) => {
   if (!text) return;
   socket.emit("guess", text);
   guessInput.value = "";
+});
+document.getElementById("undo").addEventListener("click", () => {
+  if (canDraw()) socket.emit("undo");
 });

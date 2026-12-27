@@ -20,7 +20,8 @@ const BREAK_MS = 4000;     // pause between turns
 const rooms = new Map();
 
 const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-
+const { validateSegment } = require("./validate");
+const MAX_SEGMENTS = 20000; // per drawing, so one client can't fill memory
 function makeCode() {
     let code;
     do {
@@ -108,6 +109,7 @@ function joinRoom(socket, room, name) {
     addPlayer(room.game, socket.id, name);
     socket.data.code = room.code;
     socket.join(room.code);
+    io.to(room.code).emit("chat", { system: true, text: name + " joined" });
     broadcastState(room);
     socket.emit("history", room.strokes);
 }
@@ -116,6 +118,11 @@ function leaveRoom(socket) {
     const code = socket.data.code;
     const room = rooms.get(code);
     if (!room) return;
+
+    const leaving = room.game.players.find((p) => p.id === socket.id);
+    const wasDrawer =
+        room.game.phase === "drawing" && room.game.drawerId === socket.id;
+
     removePlayer(room.game, socket.id);
     socket.leave(code);
     socket.data.code = null;
@@ -127,6 +134,12 @@ function leaveRoom(socket) {
     }
     if (room.game.players.length < 2 && room.game.phase !== "lobby") {
         resetToLobby(room); // not enough players to continue
+    }
+    if (leaving) {
+        io.to(code).emit("chat", {
+            system: true,
+            text: leaving.name + " left" + (wasDrawer ? " (they were drawing, so the turn ends)" : ""),
+        });
     }
     broadcastState(room);
 }
@@ -171,9 +184,12 @@ io.on("connection", (socket) => {
         beginTurn(room);
     });
 
-    socket.on("stroke", (segment) => {
+    socket.on("stroke", (raw) => {
         const room = rooms.get(socket.data.code);
         if (!room || !canDraw(socket, room)) return; // only the drawer
+        if (room.strokes.length >= MAX_SEGMENTS) return;
+        const segment = validateSegment(raw);
+        if (!segment) return; // silently drop anything malformed
         room.strokes.push(segment);
         socket.to(room.code).emit("stroke", segment);
     });
@@ -183,6 +199,13 @@ io.on("connection", (socket) => {
         if (!room || !canDraw(socket, room)) return;
         room.strokes.length = 0;
         socket.to(room.code).emit("clear");
+    });
+    socket.on("undo", () => {
+        const room = rooms.get(socket.data.code);
+        if (!room || !canDraw(socket, room) || room.strokes.length === 0) return;
+        const lastSid = room.strokes[room.strokes.length - 1].sid;
+        room.strokes = room.strokes.filter((s) => s.sid !== lastSid);
+        io.to(room.code).emit("history", room.strokes); // everyone redraws
     });
     socket.on("guess", (raw) => {
         const room = rooms.get(socket.data.code);
